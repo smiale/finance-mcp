@@ -621,7 +621,7 @@ finance-mcp rules add --pattern "starbucks" --category Dining
 finance-mcp rules add --pattern "YOU LOANED" --category Transfer --transfer --account "fidelity:1234"
 
 # Add a regex rule for variable store numbers
-finance-mcp rules add --pattern "REINVEST.*ISHARES" --category Transfer --transfer --match-mode regex
+finance-mcp rules add --pattern "AUTOPAY.*AUTOPMT" --category Transfer --transfer --match-mode regex
 
 # Preview which transactions would match before inserting
 finance-mcp rules add --pattern "REINVESTMENT" --category Transfer --transfer --dry-run

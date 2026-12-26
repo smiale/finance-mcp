@@ -916,7 +916,7 @@ def build_parser() -> argparse.ArgumentParser:
                                "'substring': case-insensitive substring match on "
                                "description/payee. 'regex': case-insensitive regular "
                                "expression (re.search). Useful for patterns with "
-                               "store numbers or varying tokens, e.g. 'REINVEST.*ISHARES'")
+                               "store numbers or varying tokens, e.g. 'AUTOPAY.*AUTOPMT'")
     p_rules.add_argument("--amount-min", dest="amount_min", type=float,
                          help="match only when |amount| >= this magnitude")
     p_rules.add_argument("--amount-max", dest="amount_max", type=float,
