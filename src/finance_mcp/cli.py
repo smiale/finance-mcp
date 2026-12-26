@@ -278,6 +278,29 @@ def _cmd_rules(args: argparse.Namespace) -> int:
             if not args.pattern or not args.category:
                 print("add requires --pattern and --category", file=sys.stderr)
                 return 1
+            if args.dry_run:
+                try:
+                    matches = categories.preview_rule(
+                        conn, pattern=args.pattern, field=args.field,
+                        match_mode=args.match_mode, account_id=args.account,
+                        amount_min=args.amount_min, amount_max=args.amount_max,
+                        day_min=args.day_min, day_max=args.day_max,
+                    )
+                except ValueError as exc:
+                    print(f"Could not preview rule: {exc}", file=sys.stderr)
+                    return 1
+                print(f"Rule '{args.pattern}' -> {args.category} would match "
+                      f"{len(matches)} transaction(s):")
+                if not matches:
+                    print("  (none)")
+                else:
+                    for m in matches:
+                        posted = (m.get("posted") or "")[:10]
+                        amt = m.get("amount_float")
+                        amt_str = f"{amt:>12,.2f}" if amt is not None else "     None"
+                        print(f"  {posted}  {amt_str}  "
+                              f"{m['description'] or m['payee'] or '(blank)'}")
+                return 0
             try:
                 rid = categories.add_rule(
                     conn, args.pattern, args.category,
@@ -872,15 +895,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules.add_argument("--pattern")
     p_rules.add_argument("--category")
     p_rules.add_argument("--field", choices=["description", "payee", "any"],
-                         default="any")
-    p_rules.add_argument("--priority", type=int, default=100)
+                          default="any",
+                          help="which field to match against (default: any). "
+                               "description=transaction description, payee=payee name, "
+                               "any=description or payee")
+    p_rules.add_argument("--priority", type=int, default=100,
+                         help="rule precedence (lower number = higher priority, "
+                              "checked first). Defaults: P2P=5, transfer=10, "
+                              "income=20, spending=50-70; user rules default to 100. "
+                              "Use --priority 10 to override a default rule "
+                              "(e.g. 'reinvestment' -> investment income at 20).")
     p_rules.add_argument("--transfer", action="store_true",
-                         help="mark matches as transfers (excluded from spend)")
+                          help="mark matches as transfers (is_transfer=1, excluded from "
+                               "spending). Omit for a spending category rule.")
     p_rules.add_argument("--account",
                          help="scope the rule to one account_id (omit = any account)")
     p_rules.add_argument("--match-mode", dest="match_mode",
-                         choices=["substring", "regex"], default="substring",
-                         help="merchant match mode (default: substring)")
+                          choices=["substring", "regex"], default="substring",
+                          help="merchant match mode (default: substring). "
+                               "'substring': case-insensitive substring match on "
+                               "description/payee. 'regex': case-insensitive regular "
+                               "expression (re.search). Useful for patterns with "
+                               "store numbers or varying tokens, e.g. 'AUTOPAY.*AUTOPMT'")
     p_rules.add_argument("--amount-min", dest="amount_min", type=float,
                          help="match only when |amount| >= this magnitude")
     p_rules.add_argument("--amount-max", dest="amount_max", type=float,
@@ -889,6 +925,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="match only when posted day-of-month >= this (1-31)")
     p_rules.add_argument("--day-max", dest="day_max", type=int,
                          help="match only when posted day-of-month <= this (1-31)")
+    p_rules.add_argument("--dry-run", action="store_true",
+                         help="show which transactions would match without inserting the rule")
     p_rules.add_argument("--rule-id", type=int)
     p_rules.add_argument("--json", action="store_true")
     p_rules.set_defaults(func=_cmd_rules)
