@@ -736,6 +736,87 @@ def list_rules(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def preview_rule(
+    conn: sqlite3.Connection,
+    *,
+    pattern: str,
+    field: str = "any",
+    match_mode: str = "substring",
+    account_id: str | None = None,
+    amount_min: float | None = None,
+    amount_max: float | None = None,
+    day_min: int | None = None,
+    day_max: int | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    """Return transactions that would match a proposed rule, without inserting it.
+
+    Useful for vetting a pattern before calling :func:`add_rule`. Returns up to
+    ``limit`` matching transactions with their id, description, payee, amount,
+    posted date, account id, and current category.
+    """
+    if field not in ("description", "payee", "any"):
+        raise ValueError("field must be description, payee, or any")
+    if match_mode not in ("substring", "regex"):
+        raise ValueError("match_mode must be substring or regex")
+    raw = (pattern or "").strip()
+    if not raw:
+        raise ValueError("pattern must not be empty")
+    if match_mode == "regex":
+        _validate_regex_safety(raw)
+        try:
+            rx = re.compile(raw, re.IGNORECASE)
+        except re.error as exc:
+            raise ValueError(f"invalid regex pattern: {exc}") from exc
+        pat = ""
+    else:
+        pat = raw.lower()
+        rx = None
+    amt_lo, amt_hi = _validate_amount_bounds(amount_min, amount_max)
+    day_lo, day_hi = _validate_day_bounds(day_min, day_max)
+    acct = (account_id or "").strip() or None
+
+    rule = {
+        "_mode": match_mode,
+        "_p": pat,
+        "_rx": rx,
+        "field": field,
+        "account_id": acct,
+        "amount_min": amt_lo,
+        "amount_max": amt_hi,
+        "day_min": day_lo,
+        "day_max": day_hi,
+    }
+
+    from . import archive  # local import avoids any circular import risk
+
+    txns = archive.load_transactions(conn)
+    matches = []
+    for txn in txns:
+        desc = usable_merchant(txn.get("description"))
+        payee = usable_merchant(txn.get("payee"))
+        txn_acct = txn.get("account_id")
+        amt = txn.get("amount_float")
+        amount_mag = _usable_magnitude(amt)
+        day = _day_of_month(txn)
+        if _match(rule, desc, payee, txn_acct, amount_mag, day):
+            matches.append(
+                {
+                    "id": txn.get("id"),
+                    "description": txn.get("description"),
+                    "payee": txn.get("payee"),
+                    "amount": txn.get("amount"),
+                    "amount_float": amt,
+                    "posted": txn.get("posted"),
+                    "account_id": txn_acct,
+                    "category": txn.get("category"),
+                }
+            )
+            if len(matches) >= limit:
+                break
+    return matches
+
+
 def set_manual_category(
     conn: sqlite3.Connection,
     txn_id: str,
