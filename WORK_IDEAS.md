@@ -24,7 +24,7 @@ Source of candidate improvements tracked by the fork maintainer. Not all will be
 
 - [ ] Document rule priority semantics (lower number wins; defaults: income=20, transfer=10, spending=50-70)
 - [ ] Make regex match mode more discoverable in `rules add --help`
-- [ ] Preview mode for `rules add` (show which transactions would match before inserting)
+- [x] Preview mode for `rules add` (show which transactions would match before inserting) — `--dry-run` flag
 
 ### Budget config / envelopes
 
