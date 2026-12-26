@@ -559,6 +559,87 @@ This file is the SSOT for budget *intent*. It lives outside the repo (it is
 personal data), alongside the existing finance-mcp credential/cache home, and is
 referenced by path. Targets and the calendar are not duplicated anywhere in code.
 
+## Category rules
+
+finance-mcp assigns a category and transfer flag to every transaction via a
+local rule engine (case-insensitive substring or regex match on
+description/payee). Rules are matched in priority order — the first matching
+rule wins. Internal transfers and income are flagged so spend totals exclude
+them.
+
+### Rule syntax
+
+A rule consists of:
+
+- **pattern** — the merchant text to match (case-insensitive). Substring mode
+  (default) does a plain `pat in text` check. Regex mode uses `re.search`.
+- **field** — which field to match: `description` (transaction description),
+  `payee` (payee name), or `any` (description or payee). Default: `any`.
+- **category** — the category name to assign (e.g. "Groceries", "Transfer",
+  "Income", "Investment Income").
+- **is_transfer** — `true` flags the transaction as an internal transfer (excluded
+  from spending). Default: `false`.
+- **priority** — precedence (lower number = checked first). Default: `100`.
+- **account_id** (optional) — scope the rule to one account.
+- **amount_min / amount_max** (optional) — bound the transaction's `|amount|`.
+- **day_min / day_max** (optional) — bound the posted day-of-month (1-31).
+- **match_mode** — `substring` (default) or `regex`.
+
+### Priority semantics
+
+Rules are evaluated in ascending priority order. The first matching rule wins;
+later rules are not considered. Default rules use these priorities:
+
+| Priority | Category | Examples |
+|---|---|---|
+| 5 | P2P Payment | venmo, zelle, cash app |
+| 10 | Transfer / Credit Card Payment | transfer to/from, payment - thank |
+| 12 | Transfer | funds tran, overdraft to |
+| 20 | Income / Investment Income | payroll, dividend, reinvestment |
+| 50-70 | Spending categories | groceries, dining, shopping |
+| 100 | User-added rules (default) | — |
+
+To override a default rule, your rule must have a **lower** priority number.
+For example, the default `("reinvestment", "any", "Investment Income", 0, 20)`
+rule classifies reinvestment transactions as income. To reclassify them as
+transfers, add a rule with `--priority 10`:
+
+```bash
+finance-mcp rules add --pattern "REINVESTMENT" --category Transfer --transfer --priority 10
+```
+
+### CLI commands
+
+```bash
+# List all rules
+finance-mcp rules list
+
+# Add a spending category rule (substring match)
+finance-mcp rules add --pattern "starbucks" --category Dining
+
+# Add a transfer rule scoped to one account
+finance-mcp rules add --pattern "YOU LOANED" --category Transfer --transfer --account "fidelity:1234"
+
+# Add a regex rule for variable store numbers
+finance-mcp rules add --pattern "REINVEST.*ISHARES" --category Transfer --transfer --match-mode regex
+
+# Preview which transactions would match before inserting
+finance-mcp rules add --pattern "REINVESTMENT" --category Transfer --transfer --dry-run
+
+# Remove a rule by ID
+finance-mcp rules rm --rule-id 42
+```
+
+### Manual overrides
+
+A single transaction can be pinned to a category (survives re-syncs):
+
+```bash
+finance-mcp set-category <txn_id> Transfer --transfer
+```
+
+Manual overrides take precedence over all rules.
+
 ## Relationship to transfer reconciliation
 
 The transfer-reconciliation track (storage foundation, matching engine, and the

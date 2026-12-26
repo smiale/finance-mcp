@@ -895,15 +895,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_rules.add_argument("--pattern")
     p_rules.add_argument("--category")
     p_rules.add_argument("--field", choices=["description", "payee", "any"],
-                         default="any")
-    p_rules.add_argument("--priority", type=int, default=100)
+                          default="any",
+                          help="which field to match against (default: any). "
+                               "description=transaction description, payee=payee name, "
+                               "any=description or payee")
+    p_rules.add_argument("--priority", type=int, default=100,
+                         help="rule precedence (lower number = higher priority, "
+                              "checked first). Defaults: P2P=5, transfer=10, "
+                              "income=20, spending=50-70; user rules default to 100. "
+                              "Use --priority 10 to override a default rule "
+                              "(e.g. 'reinvestment' -> investment income at 20).")
     p_rules.add_argument("--transfer", action="store_true",
-                         help="mark matches as transfers (excluded from spend)")
+                          help="mark matches as transfers (is_transfer=1, excluded from "
+                               "spending). Omit for a spending category rule.")
     p_rules.add_argument("--account",
                          help="scope the rule to one account_id (omit = any account)")
     p_rules.add_argument("--match-mode", dest="match_mode",
-                         choices=["substring", "regex"], default="substring",
-                         help="merchant match mode (default: substring)")
+                          choices=["substring", "regex"], default="substring",
+                          help="merchant match mode (default: substring). "
+                               "'substring': case-insensitive substring match on "
+                               "description/payee. 'regex': case-insensitive regular "
+                               "expression (re.search). Useful for patterns with "
+                               "store numbers or varying tokens, e.g. 'REINVEST.*ISHARES'")
     p_rules.add_argument("--amount-min", dest="amount_min", type=float,
                          help="match only when |amount| >= this magnitude")
     p_rules.add_argument("--amount-max", dest="amount_max", type=float,
