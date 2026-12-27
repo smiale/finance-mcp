@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from . import archive, categories, client, config, crew, importer, queries, store, sync
 
@@ -201,6 +202,64 @@ def _cmd_networth(args: argparse.Namespace) -> int:
         return 0
     for row in history:
         print(f"{row['date']}  {row['total']:>16,.2f}  ({row['account_count']} accounts)")
+    return 0
+
+
+def _cmd_dump_extra(args: argparse.Namespace) -> int:
+    """Print SimpleFIN connection/account/transaction `extra` blobs for local inspection.
+
+    Dumps the provider-specific `extra` objects (which may carry MCC, bank
+    category, open dates, etc.) plus v2 conn_id/connections metadata, so you can
+    judge whether they're worth capturing. Prints to your terminal only; nothing
+    is written to the archive.
+    """
+    import json as _json
+
+    url = config.load_access_url()
+    if not url:
+        print("No SimpleFIN access URL configured. Run `finance-mcp claim` first.", file=sys.stderr)
+        return 1
+    start_ts = int(time.time()) - args.days * 24 * 60 * 60
+    end_ts = int(time.time())
+    try:
+        raw = client.fetch_accounts(
+            url, start_date=start_ts, end_date=end_ts, pending=True
+        )
+    except (client.SimpleFINError, RuntimeError) as exc:
+        print(f"Fetch failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"# SimpleFIN /accounts dump (last {args.days}d) — contains your data; local only\n")
+    connections = raw.get("connections") or []
+    print(f"## connections ({len(connections)})")
+    if not connections:
+        print("  (none / v1 response)")
+    for c in connections:
+        print(_json.dumps(c, indent=2))
+    print()
+
+    accounts = raw.get("accounts") or []
+    print(f"## accounts ({len(accounts)})")
+    for a in accounts:
+        print(f"\n### account id={a.get('id')} name={a.get('name')!r} "
+              f"conn_id={a.get('conn_id')!r}")
+        if a.get("extra") is not None:
+            print("  extra:")
+            print(_json.dumps(a["extra"], indent=4))
+        else:
+            print("  extra: (none)")
+        txns = a.get("transactions") or []
+        print(f"  transactions ({len(txns)}):")
+        for t in txns[: args.limit]:
+            extra = t.get("extra")
+            print(f"    - id={t.get('id')} posted={t.get('posted')} "
+                  f"amount={t.get('amount')}")
+            if extra is not None:
+                print(f"      extra: {_json.dumps(extra)}")
+            else:
+                print("      extra: (none)")
+        if len(txns) > args.limit:
+            print(f"    ... {len(txns) - args.limit} more not shown")
     return 0
 
 
@@ -949,6 +1008,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_stats = sub.add_parser("stats", help="archive size and date coverage")
     p_stats.set_defaults(func=_cmd_stats)
+
+    p_dump = sub.add_parser(
+        "dump-extra",
+        help="print SimpleFIN connection/account/transaction extra blobs for local inspection",
+    )
+    p_dump.add_argument("--days", type=int, default=30,
+                        help="date window in days to fetch (default 30)")
+    p_dump.add_argument("--limit", type=int, default=20,
+                        help="max transactions to show per account (default 20)")
+    p_dump.set_defaults(func=_cmd_dump_extra)
 
     p_repair = sub.add_parser(
         "repair",

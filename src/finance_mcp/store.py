@@ -12,6 +12,7 @@ EMPTY_CACHE: dict = {
     "synced_at": None,
     "accounts": [],
     "transactions": [],
+    "connections": [],
     "errors": [],
     "errlist": [],
 }
@@ -128,6 +129,7 @@ def load_archive_view() -> dict:
             "synced_at": base.get("synced_at"),
             "accounts": accounts,
             "transactions": txns,
+            "connections": [],
             "errors": base.get("errors", []),
             "errlist": base.get("errlist", []),
         }
