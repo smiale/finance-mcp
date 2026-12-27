@@ -89,9 +89,6 @@ def sync(
     cache = store.load_cache()
     all_accounts: dict[str, dict] = {a.get("account_id"): a for a in cache["accounts"]}
     transactions = list(cache["transactions"])
-    connections: dict[str, dict] = {
-        c.get("conn_id"): c for c in cache.get("connections", []) if c.get("conn_id")
-    }
     errors: list = []
     errlist: list = []
 
@@ -103,15 +100,11 @@ def sync(
         for account in norm["accounts"]:
             all_accounts[account.get("account_id")] = account
         transactions = normalize.merge_transactions(transactions, norm["transactions"])
-        for conn in norm.get("connections", []):
-            if conn.get("conn_id") is not None:
-                connections[conn["conn_id"]] = conn
         errors.extend(norm["errors"])
         errlist.extend(norm["errlist"])
 
     cache["accounts"] = list(all_accounts.values())
     cache["transactions"] = transactions
-    cache["connections"] = list(connections.values())
     cache["errors"] = _dedupe_errors(errors)
     cache["errlist"] = _dedupe_errors(errlist)
     store.save_cache(cache)
@@ -124,7 +117,6 @@ def sync(
         archive_stats = archive.upsert(conn, {
             "transactions": cache["transactions"],
             "accounts": cache["accounts"],
-            "connections": cache["connections"],
         })
     finally:
         conn.close()

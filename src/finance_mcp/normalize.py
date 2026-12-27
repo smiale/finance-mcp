@@ -7,10 +7,6 @@ timestamps alongside the raw Unix seconds.
 
 from __future__ import annotations
 
-import json
-import math
-import re
-import sqlite3
 from datetime import datetime, timezone
 from decimal import Context, Decimal, Inexact, InvalidOperation, localcontext
 from typing import Any
@@ -24,48 +20,6 @@ def _iso(ts: Any) -> str | None:
         return datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
     except (ValueError, OSError, TypeError):
         return None
-
-
-def _json_dumps(value: Any) -> str | None:
-    """Serialize a provider `extra` blob to JSON text (or None if empty)."""
-    if value is None:
-        return None
-    try:
-        return json.dumps(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _extra_get(extra: Any, *keys: str) -> Any:
-    """Look up the first present key in a provider `extra` dict (case-sensitive)."""
-    if not isinstance(extra, dict):
-        return None
-    for k in keys:
-        if k in extra and extra[k] is not None:
-            return extra[k]
-    return None
-
-
-def _extract_mcc(extra: Any) -> str | None:
-    """Best-effort MCC from a transaction `extra` blob.
-
-    SimpleFIN hasn't standardized MCC; bridges may put it under several keys.
-    We accept `mcc`, `merchant-category-code`, or an ISO-style numeric code.
-    """
-    mcc = _extra_get(extra, "mcc", "merchant-category-code", "merchant_category_code")
-    if mcc is None:
-        return None
-    # Normalize to a 4-digit zero-padded string if it looks numeric.
-    s = str(mcc).strip()
-    if s.isdigit() and len(s) <= 4:
-        return s.zfill(4)
-    return s or None
-
-
-def _extract_bank_category(extra: Any) -> str | None:
-    """Best-effort bank-provided category from a transaction `extra` blob."""
-    val = _extra_get(extra, "category", "bank-category", "bank_category")
-    return str(val).strip() if val is not None else None
 
 
 def _amount_float(amount: Any) -> float | None:
@@ -118,14 +72,12 @@ def normalize_account(account: dict) -> dict:
         "account_name": account.get("name"),
         "org": org.get("name") or org.get("domain"),
         "org_domain": org.get("domain"),
-        "conn_id": account.get("conn_id"),
         "currency": account.get("currency"),
         "balance": account.get("balance"),
         "balance_float": _amount_float(account.get("balance")),
         "available_balance": account.get("available-balance"),
         "balance_date": _iso(account.get("balance-date")),
         "balance_date_ts": account.get("balance-date"),
-        "extra": _json_dumps(account.get("extra")),
     }
 
 
@@ -133,7 +85,6 @@ def normalize_transaction(account: dict, txn: dict) -> dict:
     """Flatten one transaction, carrying account/institution context onto it."""
     org = account.get("org") or {}
     posted = txn.get("posted")
-    extra = txn.get("extra")
     return {
         "id": txn.get("id"),
         "account_id": account.get("id"),
@@ -149,18 +100,14 @@ def normalize_transaction(account: dict, txn: dict) -> dict:
         "memo": txn.get("memo"),
         "pending": bool(txn.get("pending", False)),
         "currency": account.get("currency"),
-        "extra": _json_dumps(extra),
-        "mcc": _extract_mcc(extra),
-        "bank_category": _extract_bank_category(extra),
     }
 
 
 def normalize(data: dict) -> dict:
     """Turn a raw ``/accounts`` response into normalized accounts + transactions.
 
-    Returns a dict with ``accounts``, ``transactions``, ``connections`` (v2
-    connection metadata, for diagnostics), and any ``errors`` / ``errlist``
-    surfaced verbatim so callers can show them to the user.
+    Returns a dict with ``accounts``, ``transactions``, and any ``errors`` /
+    ``errlist`` surfaced verbatim so callers can show them to the user.
     """
     accounts_raw = data.get("accounts") or []
     accounts: list[dict] = []
@@ -174,7 +121,6 @@ def normalize(data: dict) -> dict:
     return {
         "accounts": accounts,
         "transactions": transactions,
-        "connections": data.get("connections") or [],
         "errors": data.get("errors") or [],
         "errlist": data.get("errlist") or [],
     }

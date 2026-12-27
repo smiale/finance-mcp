@@ -37,11 +37,6 @@ CREATE TABLE IF NOT EXISTS transactions (
     memo          TEXT,
     pending       INTEGER,
     currency      TEXT,
-    -- Provider `extra` blob (JSON) and extracted MCC/bank category from it,
-    -- when the bridge supplies them. Stored raw so unknown fields aren't lost.
-    extra         TEXT,
-    mcc           TEXT,
-    bank_category TEXT,
     first_seen    TEXT,
     last_updated  TEXT
 );
@@ -54,26 +49,13 @@ CREATE TABLE IF NOT EXISTS accounts (
     account_name      TEXT,
     org               TEXT,
     org_domain        TEXT,
-    conn_id           TEXT,   -- SimpleFIN v2 connection link (diagnostics)
     currency          TEXT,
     balance           TEXT,
     balance_float     REAL,
     available_balance TEXT,
     balance_date      TEXT,
     balance_date_ts   INTEGER,
-    extra             TEXT,   -- provider account `extra` blob (JSON), e.g. open date
     last_updated      TEXT
-);
-
--- v2 connections[] metadata (bank connection identity), for diagnostics.
-CREATE TABLE IF NOT EXISTS connections (
-    conn_id     TEXT PRIMARY KEY,
-    name        TEXT,
-    org_id      TEXT,
-    org_name    TEXT,
-    org_url     TEXT,
-    sfin_url    TEXT,
-    updated_at  TEXT
 );
 
 -- One row per (account, as-of balance date): the history behind net worth.
@@ -202,13 +184,12 @@ CREATE TABLE IF NOT EXISTS account_types (
 _TXN_COLUMNS = [
     "id", "account_id", "account_name", "org", "posted_ts", "posted",
     "transacted_at", "amount", "amount_float", "description", "payee",
-    "memo", "pending", "currency", "extra", "mcc", "bank_category",
+    "memo", "pending", "currency",
 ]
 
 _ACCOUNT_COLUMNS = [
-    "account_id", "account_name", "org", "org_domain", "conn_id", "currency",
-    "balance", "balance_float", "available_balance", "balance_date",
-    "balance_date_ts", "extra",
+    "account_id", "account_name", "org", "org_domain", "currency", "balance",
+    "balance_float", "available_balance", "balance_date", "balance_date_ts",
 ]
 
 
@@ -248,38 +229,24 @@ def _apply_additive_migrations(conn: sqlite3.Connection) -> None:
         row["name"]
         for row in conn.execute("PRAGMA table_info(category_rules)").fetchall()
     }
-    # Each entry is (table-name, column-name, column-definition). Additive only:
-    # every new column is nullable, or NOT NULL with a constant default, so the
-    # ALTER is safe to run on every connect and is a no-op once applied.
+    # Each entry is (column-name, column-definition). Additive only: every new
+    # column is nullable, or NOT NULL with a constant default, so the ALTER is
+    # safe to run on every connect and is a no-op once applied.
     additions = (
-        ("category_rules", "account_id", "TEXT"),
-        ("category_rules", "amount_min", "REAL"),
-        ("category_rules", "amount_max", "REAL"),
-        ("category_rules", "day_min", "INTEGER"),
-        ("category_rules", "day_max", "INTEGER"),
-        ("category_rules", "match_mode", "TEXT NOT NULL DEFAULT 'substring'"),
-        ("transactions", "extra", "TEXT"),
-        ("transactions", "mcc", "TEXT"),
-        ("transactions", "bank_category", "TEXT"),
-        ("accounts", "conn_id", "TEXT"),
-        ("accounts", "extra", "TEXT"),
+        ("account_id", "TEXT"),
+        ("amount_min", "REAL"),
+        ("amount_max", "REAL"),
+        ("day_min", "INTEGER"),
+        ("day_max", "INTEGER"),
+        ("match_mode", "TEXT NOT NULL DEFAULT 'substring'"),
     )
-    for table, name, decl in additions:
-        current = {
-            row["name"]
-            for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
-        }
-        if not current:
-            # Table doesn't exist yet (e.g. a legacy DB that predates it, or a
-            # test fixture). _SCHEMA's CREATE TABLE IF NOT EXISTS creates it
-            # with all columns already in place; nothing to migrate here.
-            continue
-        if name in current:
+    for name, decl in additions:
+        if name in cols:
             continue
         try:
             # name/decl are hardcoded literals (never user input), so this
             # f-string carries no injection risk.
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+            conn.execute(f"ALTER TABLE category_rules ADD COLUMN {name} {decl}")
             conn.commit()
         except sqlite3.OperationalError as exc:
             # Two processes opening a freshly-upgraded archive at once (the
@@ -338,9 +305,7 @@ def upsert(conn: sqlite3.Connection, normalized: dict) -> dict:
         "transacted_at=excluded.transacted_at, amount=excluded.amount, "
         "amount_float=excluded.amount_float, description=excluded.description, "
         "payee=excluded.payee, memo=excluded.memo, pending=excluded.pending, "
-        "currency=excluded.currency, extra=excluded.extra, "
-        "mcc=excluded.mcc, bank_category=excluded.bank_category, "
-        "last_updated=excluded.last_updated",
+        "currency=excluded.currency, last_updated=excluded.last_updated",
         txn_rows,
     )
 
@@ -355,29 +320,12 @@ def upsert(conn: sqlite3.Connection, normalized: dict) -> dict:
         f"VALUES ({aplace}) "
         "ON CONFLICT(account_id) DO UPDATE SET "
         "account_name=excluded.account_name, org=excluded.org, "
-        "org_domain=excluded.org_domain, conn_id=excluded.conn_id, "
-        "currency=excluded.currency, "
+        "org_domain=excluded.org_domain, currency=excluded.currency, "
         "balance=excluded.balance, balance_float=excluded.balance_float, "
         "available_balance=excluded.available_balance, "
         "balance_date=excluded.balance_date, balance_date_ts=excluded.balance_date_ts, "
-        "extra=excluded.extra, last_updated=excluded.last_updated",
+        "last_updated=excluded.last_updated",
         acct_rows,
-    )
-
-    conn.executemany(
-        "INSERT INTO connections (conn_id, name, org_id, org_name, org_url, sfin_url, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(conn_id) DO UPDATE SET "
-        "name=excluded.name, org_id=excluded.org_id, org_name=excluded.org_name, "
-        "org_url=excluded.org_url, sfin_url=excluded.sfin_url, updated_at=excluded.updated_at",
-        [
-            (
-                c.get("conn_id"), c.get("name"), c.get("org_id"), c.get("org_name"),
-                c.get("org_url"), c.get("sfin_url"), now,
-            )
-            for c in normalized.get("connections", [])
-            if c.get("conn_id") is not None
-        ],
     )
 
     snap_rows = [

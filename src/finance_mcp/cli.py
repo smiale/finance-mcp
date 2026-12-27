@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import time
 
 from . import archive, categories, client, config, crew, importer, queries, store, sync
 
