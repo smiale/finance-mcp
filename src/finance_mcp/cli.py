@@ -950,6 +950,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats = sub.add_parser("stats", help="archive size and date coverage")
     p_stats.set_defaults(func=_cmd_stats)
 
+
     p_repair = sub.add_parser(
         "repair",
         help="rebuild cache.json from the durable archive.db",
