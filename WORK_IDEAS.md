@@ -34,6 +34,7 @@ Source of candidate improvements tracked by the fork maintainer. Not all will be
 ### Data integrity
 
 - [ ] Detect and surface duplicate balance snapshots at sync time (preventive, not just dedupe at read)
+- [x] Investigated SimpleFIN `extra`/`mcc`/`conn_id`/`connections` capture — none populated by bridges; schema retains nullable columns for future-proofing
 
 ### Other
 
