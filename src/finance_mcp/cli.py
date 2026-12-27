@@ -205,91 +205,6 @@ def _cmd_networth(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_dump_mcc(args: argparse.Namespace) -> int:
-    """Scan raw SimpleFIN responses for MCC / category / merchant fields.
-
-    Prints every distinct transaction-level key seen across the fetched
-    response, then shows any transaction carrying an MCC-like or category-like
-    field so you can tell whether the bridge is exposing merchant category
-    codes (and under which key). Output goes to your terminal only.
-    """
-    import json as _json
-
-    url = config.load_access_url()
-    if not url:
-        print("No SimpleFIN access URL configured. Run `finance-mcp claim` first.", file=sys.stderr)
-        return 1
-    start_ts = int(time.time()) - args.days * 24 * 60 * 60
-    end_ts = int(time.time())
-    try:
-        raw = client.fetch_accounts(
-            url, start_date=start_ts, end_date=end_ts, pending=True
-        )
-    except (client.SimpleFINError, RuntimeError) as exc:
-        print(f"Fetch failed: {exc}", file=sys.stderr)
-        return 1
-
-    # Collect all transaction keys across all accounts.
-    all_keys: set[str] = set()
-    txns_with_extra: list[tuple[str, dict]] = []
-    txns_with_mcc_like: list[tuple[str, dict]] = []
-    mcc_like_substrings = ("mcc", "category", "merchant")
-
-    accounts = raw.get("accounts") or []
-    for a in accounts:
-        for t in a.get("transactions") or []:
-            all_keys.update(t.keys())
-            extra = t.get("extra")
-            if isinstance(extra, dict) and extra:
-                txns_with_extra.append((t.get("id"), extra))
-            # Check top-level keys too (future SimpleFIN v2 may add mcc directly)
-            mcc_fields = {
-                k: v for k, v in t.items()
-                if any(s in k.lower() for s in mcc_like_substrings)
-            }
-            if mcc_fields:
-                txns_with_mcc_like.append((t.get("id"), mcc_fields))
-
-    print(f"# SimpleFIN MCC/category scan (last {args.days}d, "
-          f"{len(accounts)} accounts)\n")
-
-    print("## Distinct transaction keys seen across all transactions")
-    for k in sorted(all_keys):
-        print(f"  - {k}")
-    print()
-
-    print(f"## Transactions with extra object: {len(txns_with_extra)}")
-    if txns_with_extra:
-        # Show unique extra key shapes
-        extra_keys: set[str] = set()
-        for _, extra in txns_with_extra:
-            extra_keys.update(extra.keys())
-        print(f"  Unique extra keys: {sorted(extra_keys)}")
-        print("  Sample extras:")
-        for tid, extra in txns_with_extra[: args.limit]:
-            print(f"    {tid}: {_json.dumps(extra)}")
-    else:
-        print("  (none)")
-    print()
-
-    print(f"## Transactions with MCC/category-like top-level keys: {len(txns_with_mcc_like)}")
-    if txns_with_mcc_like:
-        for tid, fields in txns_with_mcc_like[: args.limit]:
-            print(f"  {tid}: {_json.dumps(fields)}")
-    else:
-        print("  (none)")
-    print()
-
-    print("## Connections (v2)")
-    connections = raw.get("connections") or []
-    if connections:
-        for c in connections:
-            print(f"  {_json.dumps(c)}")
-    else:
-        print("  (none / v1 response)")
-    return 0
-
-
 def _cmd_stats(args: argparse.Namespace) -> int:
     conn = archive.connect()
     try:
@@ -1036,15 +951,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats = sub.add_parser("stats", help="archive size and date coverage")
     p_stats.set_defaults(func=_cmd_stats)
 
-    p_dump = sub.add_parser(
-        "dump-mcc",
-        help="scan raw SimpleFIN transactions for MCC / category / merchant fields",
-    )
-    p_dump.add_argument("--days", type=int, default=30,
-                        help="date window in days to fetch (default 30)")
-    p_dump.add_argument("--limit", type=int, default=20,
-                        help="max matching transactions to show (default 20)")
-    p_dump.set_defaults(func=_cmd_dump_mcc)
 
     p_repair = sub.add_parser(
         "repair",
